@@ -500,7 +500,137 @@
             updateUI(null, name);
             alert(`Added ${name} to Book of Trust (Owes: UGX ${startDebt.toLocaleString()}).`);
         }
+        const SecureStorage = (() => {
+  let activeKey = null; // Kept ONLY in RAM, never in localStorage
+  const SALT_KEY = "bookOfTrust_salt";
+  const CHECK_KEY = "bookOfTrust_authCheck";
 
+  // Derive an AES-256 key from the user's PIN
+  async function deriveKey(pin, salt) {
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw", enc.encode(pin), "PBKDF2", false, ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+      keyMaterial,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  function toBase64(bytes) {
+    return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  }
+
+  function fromBase64(b64) {
+    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  }
+
+  async function encryptText(plainText, key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encoded = new TextEncoder().encode(plainText);
+    const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+    return JSON.stringify({ iv: toBase64(iv), data: toBase64(cipher) });
+  }
+
+  async function decryptText(payloadStr, key) {
+    const { iv, data } = JSON.parse(payloadStr);
+    const decrypted = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromBase64(iv) },
+      key,
+      fromBase64(data)
+    );
+    return new TextDecoder().decode(decrypted);
+  }
+
+  return {
+    // Save encrypted JSON data
+    async save(keyName, dataObj) {
+      if (!activeKey) throw new Error("App is locked");
+      const encrypted = await encryptText(JSON.stringify(dataObj), activeKey);
+      localStorage.setItem(`bookOfTrust_${keyName}`, encrypted);
+    },
+
+    // Load and decrypt JSON data
+    async load(keyName, fallback = []) {
+      if (!activeKey) throw new Error("App is locked");
+      const raw = localStorage.getItem(`bookOfTrust_${keyName}`);
+      if (!raw) return fallback;
+      const decrypted = await decryptText(raw, activeKey);
+      return JSON.parse(decrypted);
+    },
+
+    // Unlock or set up PIN on first visit
+    async unlock(pin) {
+      if (!pin || pin.length < 4) throw new Error("PIN must be at least 4 digits.");
+      let saltB64 = localStorage.getItem(SALT_KEY);
+      
+      if (!saltB64) {
+        // First time setup: create salt and verification token
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        localStorage.setItem(SALT_KEY, toBase64(salt));
+        activeKey = await deriveKey(pin, salt);
+        const checkToken = await encryptText("VALID_PIN", activeKey);
+        localStorage.setItem(CHECK_KEY, checkToken);
+        return true;
+      } else {
+        // Verify existing PIN
+        const salt = fromBase64(saltB64);
+        const candidateKey = await deriveKey(pin, salt);
+        try {
+          const check = await decryptText(localStorage.getItem(CHECK_KEY), candidateKey);
+          if (check === "VALID_PIN") {
+            activeKey = candidateKey;
+            return true;
+          }
+        } catch (e) {
+          throw new Error("Incorrect PIN. Try again.");
+        }
+      }
+    },
+
+    // Wipe key from memory and show lock screen
+    lock() {
+      activeKey = null;
+      document.getElementById("shopPinInput").value = "";
+      document.getElementById("pinLockOverlay").style.display = "flex";
+    }
+  };
+})();
+
+// Handle Unlock Button & First-Time Prompt
+window.addEventListener("DOMContentLoaded", () => {
+  const isFirstTime = !localStorage.getItem("bookOfTrust_salt");
+  if (isFirstTime) {
+    document.getElementById("pinTitle").textContent = "🔐 Create Shop PIN";
+    document.getElementById("pinSubtitle").textContent = "Set a 4+ digit PIN to encrypt your shop records";
+  }
+
+  document.getElementById("unlockBtn").addEventListener("click", async () => {
+    const pin = document.getElementById("shopPinInput").value.trim();
+    const errEl = document.getElementById("pinError");
+    try {
+      await SecureStorage.unlock(pin);
+      errEl.textContent = "";
+      document.getElementById("pinLockOverlay").style.display = "none";
+      // CALL YOUR APP'S DATA LOADING FUNCTION HERE, e.g.:
+      // await loadShopData();
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+});
+
+// Auto-lock after 5 minutes of inactivity
+let idleTimer;
+["click", "keypress", "touchstart"].forEach(evt => {
+  document.addEventListener(evt, () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => SecureStorage.lock(), 5 * 60 * 1000);
+  });
+});
         function updateDebt(actionType) {
             const selectedCustomer = customerSelect.value;
             const inputAmount = parseFloat(amountInput.value);
