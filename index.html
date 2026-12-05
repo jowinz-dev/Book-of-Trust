@@ -261,7 +261,12 @@
                     <button onclick="updateDebt('pay')" class="btn-blue">
                         ✅ Got Paid
                     </button>
-                    <div style="margin-top:24px; padding:16px; border:1px solid #ddd; border-radius:8px;">
+                </div>
+            </section>
+        </main>
+    </div>   
+    
+    <div style="margin-top:24px; padding:16px; border:1px solid #ddd; border-radius:8px;">
   <h3>💾 Data Backup & Recovery</h3>
   <button onclick="downloadBackup()" style="background:#2563eb; color:#fff; border:none; padding:10px 16px; border-radius:6px; cursor:pointer; margin-right:8px;">⬇️ Download Backup</button>
   <label style="background:#4b5563; color:#fff; padding:10px 16px; border-radius:6px; cursor:pointer; display:inline-block;">
@@ -269,11 +274,6 @@
     <input type="file" id="restoreFileInput" accept=".json" onchange="restoreBackup(event)" style="display:none;">
   </label>
 </div>
-                </div>
-            </section>
-        </main>
-    </div>   
-    
         <!-- App Logic -->
     <script>
         const initialStock = {
