@@ -477,7 +477,54 @@
             saveData();
             updateUI(activeKey);
         }
+       // Export all Book of Trust keys from localStorage into a .json file
+function downloadBackup() {
+  const backupData = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key.startsWith("bookOfTrust_")) {
+      backupData[key] = localStorage.getItem(key);
+    }
+  }
 
+  const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const dateStr = new Date().toISOString().split("T")[0];
+  
+  a.href = url;
+  a.download = `BookOfTrust_Backup_${dateStr}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Import a .json backup file and reload the app
+function restoreBackup(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const imported = JSON.parse(e.target.result);
+      const keys = Object.keys(imported).filter(k => k.startsWith("bookOfTrust_"));
+      
+      if (keys.length === 0) {
+        alert("Invalid backup file: No Book of Trust records found.");
+        return;
+      }
+
+      if (!confirm("This will replace current shop records with the backup. Continue?")) return;
+
+      keys.forEach(k => localStorage.setItem(k, imported[k]));
+      alert("Backup restored successfully! Please unlock with the PIN from that backup.");
+      location.reload();
+    } catch (err) {
+      alert("Failed to read backup file. Make sure it is a valid .json file.");
+    }
+  };
+  reader.readAsText(file);
+}
         function addDebtor() {
             const name = newDebtorName.value.trim();
             const startDebt = parseFloat(initialDebtInput.value) || 0;
